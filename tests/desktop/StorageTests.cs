@@ -28,7 +28,7 @@ namespace Yingji
             return size.Concat(Encoding.ASCII.GetBytes(name)).Concat(payload).ToArray();
         }
 
-        private static byte[] Sample(byte lastByte)
+        internal static byte[] Sample(byte lastByte)
         {
             byte[] media = new byte[70000];
             media[media.Length - 1] = lastByte;

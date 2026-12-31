@@ -1,10 +1,10 @@
 ﻿[CmdletBinding()]
-param([switch]$Browser, [switch]$Speech)
+param([switch]$Browser, [switch]$Speech, [ValidateSet('Debug','Release')][string]$Configuration = 'Release')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location -LiteralPath $root
 try {
-    & (Join-Path $PSScriptRoot 'build.ps1')
+    & (Join-Path $PSScriptRoot 'build.ps1') -Configuration $Configuration
     & .\tools\transcript-order\build.ps1
     & .\tests\import-legacy.ps1
     $cases = @(Get-ChildItem -Path .\tests\node -File -Filter '*.test.cjs' | ForEach-Object { $_.FullName })
@@ -18,7 +18,7 @@ try {
     $directory = Join-Path $root 'artifacts\tests'
     [void][IO.Directory]::CreateDirectory($directory)
     foreach ($file in 'Yingji.Douyin.exe','Yingji.Douyin.exe.config','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll') {
-        Copy-Item -LiteralPath (Join-Path $root "artifacts\Release\$file") -Destination $directory -Force
+        Copy-Item -LiteralPath (Join-Path $root "artifacts\$Configuration\$file") -Destination $directory -Force
     }
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     $exe = Join-Path $directory 'DesktopTests.exe'

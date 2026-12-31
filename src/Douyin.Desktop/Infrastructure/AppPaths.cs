@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Text.RegularExpressions;
 
 namespace Yingji
 {
@@ -33,7 +34,9 @@ namespace Yingji
             if (File.Exists(preference))
             {
                 var last = File.ReadAllText(preference).Trim();
-                if (Path.IsPathRooted(last) && Directory.Exists(last)) Folder = last;
+                // A removable drive or network share may be unavailable at startup.
+                // Keep the user's destination visible and check it only when used.
+                if (last.Length != 0) Folder = last;
             }
         }
 
@@ -67,10 +70,55 @@ namespace Yingji
             return String.IsNullOrWhiteSpace(value) ? fallback : Environment.ExpandEnvironmentVariables(value);
         }
 
+        public string NormalizeFolder(string directory)
+        {
+            string value = (directory ?? "").Trim().Replace('/', '\\');
+            if (value.Length >= 2 && value[0] == '"' && value[value.Length - 1] == '"')
+                value = value.Substring(1, value.Length - 2).Trim();
+            if (value.Length == 0) throw new ArgumentException("请输入保存位置或选择文件夹。");
+
+            // IsPathRooted also accepts drive-relative and root-relative paths.
+            bool unc = value.StartsWith(@"\\", StringComparison.Ordinal);
+            if (!Regex.IsMatch(value, @"\A(?:[a-zA-Z]:\\|\\\\[^\\]+\\[^\\]+(?:\\|\z))") ||
+                value.StartsWith(@"\\.\", StringComparison.Ordinal))
+                throw new ArgumentException("请输入完整路径，例如 D:\\视频 或 \\\\服务器\\共享目录。");
+
+            string[] parts = value.Substring(unc ? 2 : 3).Split('\\');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string part = parts[i];
+                if ((part == "." || part == "..") && (!unc || i > 1)) continue;
+                if (part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                    part.EndsWith(".") || part.EndsWith(" ") ||
+                    Regex.IsMatch(part, @"\A(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[0-9¹²³]) *(?:\.|$)",
+                        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                    throw new ArgumentException("保存位置包含 Windows 不支持的文件夹名称。");
+            }
+
+            string full = Path.GetFullPath(value);
+            if (full.Length > Path.GetPathRoot(full).Length) full = full.TrimEnd('\\');
+            if (full.Length > 230) throw new PathTooLongException("保存路径过长，请使用不超过 230 个字符的目录。");
+            if ((full + "\\").StartsWith(Path.Combine(Root, "stage") + "\\", StringComparison.OrdinalIgnoreCase))
+                throw new IOException("保存目录不能位于临时区内。");
+            if (File.Exists(full)) throw new IOException("保存位置指向文件，请选择文件夹。");
+            return full;
+        }
+
         public void SetFolder(string directory)
         {
-            Folder = Path.GetFullPath(directory);
-            File.WriteAllText(Path.Combine(Root, "output.txt"), Folder);
+            string full = NormalizeFolder(directory);
+            Directory.CreateDirectory(full);
+            string preference = Path.Combine(Root, "output.txt");
+            if (Folder == full && File.Exists(preference)) return;
+            string temp = Path.Combine(Root, Guid.NewGuid().ToString("N") + ".tmp");
+            try
+            {
+                File.WriteAllText(temp, full);
+                if (File.Exists(preference)) File.Replace(temp, preference, null);
+                else File.Move(temp, preference);
+                Folder = full;
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
         }
     }
 }

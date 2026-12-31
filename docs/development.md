@@ -3,7 +3,8 @@
 ## 入口与模块
 
 - [Program.cs](../src/Douyin.Desktop/Program.cs) 启动 WinForms，限制同一个 Windows 会话内的重复启动。
-- [UI](../src/Douyin.Desktop/UI/) 将窗口布局、任务与浏览器事件分别放在三个 MainWindow 文件中。启动 WebView2 失败时仍可使用本地转写和暂存区。
+- [UI](../src/Douyin.Desktop/UI/) 中的 MainWindow 按布局、标题栏、通用控件、空列表提示、任务、转写设置和浏览器事件拆分。Symbols 绘制矢量图标，WorkList 绘制作品列表。启动 WebView2 失败时仍可使用本地转写和暂存区。
+- [FramedForm](../src/Douyin.Desktop/UI/FramedForm.cs) 在主窗口和转写设置窗口上方放置可穿透的透明图层。[WindowFrame](../src/Douyin.Desktop/UI/WindowFrame.cs) 根据同一条曲线计算窗口可见区域、抗锯齿边缘和两层阴影。移动时只更新图层位置，最大化和最小化时隐藏图层。
 - [Core](../src/Douyin.Desktop/Core/) 包含网页数据模型、作品状态、链接识别、JS 参数序列化和 HTML 清单。作品编号始终使用字符串，避免长编号在 JavaScript 中丢失精度。
 - [Infrastructure](../src/Douyin.Desktop/Infrastructure/) 中的 AppPaths 管理路径和用户设置，VideoStore 管理暂存、文件名、导出、历史记录和重试，Workers 管理子进程、取消、超时及 UTF-8 输入输出。
 - [scan.js](../src/Douyin.Desktop/Scripts/scan.js) 是接收 JSON 对象的函数表达式。scroll 模式返回当前主页的可见作品，caption 模式核对详情页。它不会点击网页按钮。

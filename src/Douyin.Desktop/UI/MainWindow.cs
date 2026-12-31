@@ -10,7 +10,7 @@ using System.Windows.Forms;
 
 namespace Yingji
 {
-    internal sealed partial class MainWindow : Form
+    internal sealed partial class MainWindow : FramedForm
     {
         private readonly AppPaths paths;
         private readonly Workers workers;
@@ -23,7 +23,7 @@ namespace Yingji
         private bool Busy { get { return active != null || download != null; } }
         private Video[] Sorted { get { return Video.Sort(rows.Values, reverse.Checked); } }
 
-        public MainWindow(AppPaths paths)
+        public MainWindow(AppPaths paths) : base(26)
         {
             this.paths = paths;
             store = new VideoStore(paths.Root);
@@ -32,6 +32,7 @@ namespace Yingji
             Say("正在准备浏览器。仅保存有权下载的作品。");
             Shown += InitializeBrowser;
             FormClosing += (s, e) => {
+                if (!Busy && location.Focused) RememberExistingFolder();
                 if (!Busy || e.CloseReason != CloseReason.UserClosing) return;
                 closing = true;
                 e.Cancel = true;
@@ -61,8 +62,10 @@ namespace Yingji
             var selected = rows.Values.Where(v => v.Selected).ToArray();
             int pendingSave = selected.Count(v => v.Ready);
             int failed = rows.Values.Count(v => v.Failed);
-            counts.Text = String.Format("作品 {0}     /    已选 {1}     /    已提取 {2}     /    已保存 {3}",
-                rows.Count, selected.Length, rows.Values.Count(v => v.Ready), rows.Values.Count(v => v.State == Step.Saved));
+            counts[0].Text = "作品  " + rows.Count;
+            counts[1].Text = "已选  " + selected.Length;
+            counts[2].Text = "已提取  " + rows.Values.Count(v => v.Ready);
+            counts[3].Text = "已保存  " + rows.Values.Count(v => v.State == Step.Saved);
             empty.Visible = rows.Count == 0;
             list.Visible = rows.Count > 0;
             list.Enabled = all.Enabled = none.Enabled = idle && rows.Count > 0;
@@ -71,14 +74,16 @@ namespace Yingji
             scan.Enabled = online && web.Source != null && DouyinPage.Owner(web.Source) != "";
             homeButton.Enabled = online && home != null;
             stop.Enabled = !idle;
-            url.ReadOnly = !idle;
+            url.ReadOnly = location.ReadOnly = !idle;
+            browse.Enabled = openFolder.Enabled = idle;
             report.Enabled = idle && (failed > 0 || (rows.Count == 0 && File.Exists(LastReport)));
             report.Text = rows.Count == 0 ? "上次未保存清单" : "未保存清单 (" + failed + ")";
             extract.Enabled = idle && owner != "" && selected.Any(v => v.CanFetch);
             extract.Text = selected.Any(v => v.State == Step.FetchFailed) && !selected.Any(v => v.State == Step.Waiting)
-                ? "① 重试提取" : "① 提取选中";
+                ? "重试提取" : "提取选中";
             save.Enabled = idle && pendingSave > 0;
-            save.Text = "② 保存到… (" + pendingSave + ")";
+            ((ActionButton)extract).Style = save.Enabled ? Appearance.Tinted : Appearance.Filled;
+            save.Text = pendingSave > 0 ? "保存视频 (" + pendingSave + ")" : "保存视频";
         }
 
         private void Draw()
@@ -177,7 +182,7 @@ namespace Yingji
                 rows.Add(id, v);
             }
             Draw();
-            Say("临时区共有 " + rows.Count + " 条作品。勾选后点击「保存到…」。");
+            Say("临时区共有 " + rows.Count + " 条作品。确认保存位置后点击「保存视频」。");
         }
 
         private async Task Extract(CancellationToken token)
@@ -212,27 +217,62 @@ namespace Yingji
                     }
                 }
                 Say(String.Format("已提取 {0} / {1} 条。{2}", succeeded, batch.Length, succeeded < batch.Length
-                    ? "悬停查看原因，双击作品可查看网页提供的下载选项。" : "点击「保存到…」选择目录。"));
+                    ? "悬停查看原因，双击作品可查看网页提供的下载选项。" : "确认上方保存位置后点击「保存视频」。"));
             }
             finally { SaveReport(); }
         }
 
-        private string ChooseFolder(string description)
+        private string ApplyFolder()
         {
-            using (var dialog = new FolderBrowserDialog { SelectedPath = paths.Folder, Description = description })
+            paths.SetFolder(location.Text);
+            location.Text = paths.Folder;
+            return paths.Folder;
+        }
+
+        private void RememberExistingFolder()
+        {
+            if (location.Text == paths.Folder || Busy) return;
+            try
             {
-                if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+                string folder = paths.NormalizeFolder(location.Text);
+                if (Directory.Exists(folder)) Say("保存位置已更新　" + ApplyFolder());
+                else Say("目录尚不存在，按回车或保存时将自动创建。");
+            }
+            catch (Exception error) { Say(error.Message); }
+        }
+
+        private void LocationKeyDown(object sender, KeyEventArgs e)
+        {
+            if (Busy || (e.KeyCode != Keys.Enter && e.KeyCode != Keys.Escape)) return;
+            e.SuppressKeyPress = true;
+            if (e.KeyCode == Keys.Escape)
+            {
+                location.Text = paths.Folder;
+                Say("已恢复上次使用的保存位置。");
+                return;
+            }
+            try { Say("保存位置已更新　" + ApplyFolder()); }
+            catch (Exception error) { Say(error.Message); }
+        }
+
+        private void BrowseFolder()
+        {
+            using (var dialog = new FolderBrowserDialog {
+                Description = "选择视频和转写结果的保存位置", ShowNewFolderButton = true
+            })
+            {
+                if (Directory.Exists(paths.Folder)) dialog.SelectedPath = paths.Folder;
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 paths.SetFolder(dialog.SelectedPath);
                 location.Text = paths.Folder;
-                return paths.Folder;
+                Say("保存位置已更新　" + paths.Folder);
             }
         }
 
         private async Task Export(CancellationToken token)
         {
             var batch = Sorted.Where(v => v.Selected && v.Ready).ToArray();
-            var output = ChooseFolder("保存 " + batch.Length + " 条视频，保留原视频标题");
-            if (output == null) { Say("已取消保存，作品仍在临时区。"); return; }
+            var output = ApplyFolder();
             var files = new List<string>();
             int current = 0;
             try
@@ -260,35 +300,8 @@ namespace Yingji
 
         private void ConfigureSpeech()
         {
-            using (var dialog = new Form {
-                Text = "转写设置", Font = Font, ClientSize = new Size(536, 274), BackColor = Color.White,
-                FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
-                StartPosition = FormStartPosition.CenterParent
-            })
-            {
-                CaptionLabel(dialog, "语音模型或本地模型目录", 22, 10, 490, 30, 14, true);
-                var models = Place(dialog, new ComboBox(), 23, 44, 490, 30);
-                models.Items.AddRange(new object[] { "tiny", "small", "medium", "large-v3" });
-                string name = Path.GetFileName(paths.Model);
-                models.Text = paths.Model == Path.Combine(paths.Project, "local", "models", name)
-                    ? name : paths.Model;
-                CaptionLabel(dialog, "专业词汇（可选，用逗号分隔）", 22, 78, 490, 30, 14, true);
-                var words = Place(dialog, new TextBox { Text = paths.Prompt, MaxLength = 512 }, 23, 111, 490, 30);
-                CaptionLabel(dialog, "仅使用已安装的本地模型。添加模型请运行项目中的\r\nscripts\\setup-transcription.ps1 -Model small", 22, 143, 490, 55, 13);
-                var ok = ButtonFor(dialog, "保存设置", 387, 216, 126, () => {
-                    try
-                    {
-                        paths.SetTranscription(models.Text.Trim(), words.Text.Trim());
-                        dialog.DialogResult = DialogResult.OK;
-                    }
-                    catch (Exception error)
-                    {
-                        MessageBox.Show(dialog, error.Message, "转写设置", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    }
-                }, true);
-                dialog.AcceptButton = ok;
+            using (var dialog = CreateSpeechDialog())
                 if (dialog.ShowDialog(this) == DialogResult.OK) Say("转写设置已保存，下一次转写生效。");
-            }
         }
 
         private async Task TranscribeLocal(CancellationToken token)
@@ -299,8 +312,7 @@ namespace Yingji
             })
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                string output = ChooseFolder("选择转写结果的保存目录，视频原件保持不变");
-                if (output != null) await Transcribe(dialog.FileNames, output, "", token);
+                await Transcribe(dialog.FileNames, ApplyFolder(), "", token);
             }
         }
 
