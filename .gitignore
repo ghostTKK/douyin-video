@@ -1,0 +1,23 @@
+# Inherited snapshots, real user data and local build products
+/legacy/
+/artifacts/
+/local/
+/.venv/
+**/bin/
+**/obj/
+**/__pycache__/
+*.pyc
+*.user
+*.suo
+.vs/
+.vscode/
+node_modules/
+.env
+*.log
+*.mp4
+*.part
+*.zip
+*.bak
+*.exe
+*.pdb
+*.lnk

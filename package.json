@@ -1,0 +1,14 @@
+{
+  "name": "yingji-douyin",
+  "private": true,
+  "version": "1.0.0",
+  "description": "映集 · 主页视频提取与本地文案工具",
+  "engines": { "node": ">=18.17" },
+  "scripts": {
+    "build": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1",
+    "start": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/start.ps1",
+    "test": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test.ps1",
+    "test:node": "node --test tests/node/order.test.cjs tests/node/public-video.test.cjs tests/node/scan.test.cjs",
+    "order": "node tools/transcript-order/order.cjs"
+  }
+}
