@@ -9,6 +9,7 @@ namespace Yingji
     {
         private const int HeaderHeight = 60;
         private const int WmNcCalcSize = 0x83, WmNcHitTest = 0x84, WmNcLeftDoubleClick = 0xA3;
+        private const int WmNcPaint = 0x85, WmNcActivate = 0x86;
         private const int WmGetMinMaxInfo = 0x24, HtCaption = 2;
         private const int HtLeft = 10, HtRight = 11, HtTop = 12, HtTopLeft = 13, HtTopRight = 14;
         private const int HtBottom = 15, HtBottomLeft = 16, HtBottomRight = 17;
@@ -68,8 +69,15 @@ namespace Yingji
             switch (message.Msg)
             {
                 case WmNcCalcSize:
+                case WmNcPaint:
+                    // WS_THICKFRAME enables resizing, but its border lies inside
+                    // our client area. Only the custom frame may paint it.
                     message.Result = IntPtr.Zero;
                     return;
+                case WmNcActivate:
+                    // Let Windows change activation without repainting the border.
+                    message.LParam = new IntPtr(-1);
+                    break;
                 case WmNcHitTest:
                     var packed = message.LParam.ToInt64();
                     var screenPosition = new Point((short)packed, (short)(packed >> 16));

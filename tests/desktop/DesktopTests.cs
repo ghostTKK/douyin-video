@@ -192,6 +192,7 @@ namespace Yingji
                 dialog.Location = new Point(-4800, 0);
                 dialog.Show(view);
                 await Task.Delay(80);
+                CheckEdges(view, "settings opened");
                 CheckCorners(dialog, false);
                 Snapshot(dialog, "window-settings", "window-settings-shadow");
                 Find<Button>(dialog, "small").PerformClick();
@@ -206,6 +207,7 @@ namespace Yingji
                 Check(dialog.DialogResult == DialogResult.OK && new AppPaths(directory).Prompt == "演示", "save model");
                 dialog.Close();
             }
+            CheckEdges(view, "settings closed");
             Console.WriteLine("PASS custom settings sheet, presets, validation and save");
         }
 
@@ -257,6 +259,45 @@ namespace Yingji
 
         [DllImport("user32.dll")]
         private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindowDC(IntPtr hwnd);
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+        [DllImport("gdi32.dll")]
+        private static extern int GetPixel(IntPtr dc, int x, int y);
+
+        // DrawToBitmap and Refresh repaint the client area, hiding a native
+        // border drawn over it. Sample the live window before either runs.
+        private static void CheckEdges(MainWindow view, string stage)
+        {
+            var dc = GetWindowDC(view.Handle);
+            Check(dc != IntPtr.Zero, "window DC unavailable");
+            try
+            {
+                int x = view.Width / 2, y = view.Height / 2;
+                int canvas = ColorTranslator.ToWin32(view.BackColor);
+                foreach (var point in new[] { new Point(x, 3), new Point(3, y),
+                    new Point(view.Width - 4, y), new Point(x, view.Height - 4) })
+                {
+                    int pixel = GetPixel(dc, point.X, point.Y);
+                    Check(pixel == canvas, "unexpected frame after " + stage + " at " + point +
+                        ": " + pixel.ToString("X6") + " expected " + canvas.ToString("X6"));
+                }
+            }
+            finally { ReleaseDC(view.Handle, dc); }
+        }
+
+        private static void TestFrameActivation(MainWindow view)
+        {
+            const int wmNcActivate = 0x86, wmNcPaint = 0x85;
+            Check(SendMessage(view.Handle, wmNcActivate, IntPtr.Zero, IntPtr.Zero) != IntPtr.Zero,
+                "window rejected deactivation");
+            CheckEdges(view, "deactivation");
+            SendMessage(view.Handle, wmNcActivate, (IntPtr)1, IntPtr.Zero);
+            CheckEdges(view, "activation");
+            SendMessage(view.Handle, wmNcPaint, (IntPtr)1, IntPtr.Zero);
+            CheckEdges(view, "non-client repaint");
+        }
 
         private static int Hit(Form view, int x, int y)
         {
@@ -292,6 +333,7 @@ namespace Yingji
 
         private static async Task TestChrome(MainWindow view)
         {
+            TestFrameActivation(view);
             Check(view.FormBorderStyle == FormBorderStyle.None, "native caption");
             var max = (Button)view.Controls.Find("最大化", true).Single();
             Check(max.Parent.Width == view.Width, "header width " + max.Parent.Width + " vs window " + view.Width);
@@ -306,6 +348,7 @@ namespace Yingji
             max.PerformClick();
             await Task.Delay(100);
             Check(view.WindowState == FormWindowState.Maximized && max.AccessibleName == "还原", "maximize");
+            CheckEdges(view, "maximize");
             Check(!IsWindowVisible(frame), "frame visible while maximized");
             Check(view.Bounds == Screen.FromHandle(view.Handle).WorkingArea, "maximized bounds: " +
                 view.Bounds + " expected " + Screen.FromHandle(view.Handle).WorkingArea);
@@ -317,6 +360,7 @@ namespace Yingji
             await Task.Delay(100);
             Check(view.WindowState == FormWindowState.Normal && max.AccessibleName == "最大化", "double click restore");
             Check(view.Size == normalSize, "restored size " + view.Size + " expected " + normalSize);
+            CheckEdges(view, "restore from maximized");
             Check((GetWindowLong(view.Handle, -16) & 0x40000) != 0, "sizing frame lost after restore");
             CheckCorners(view);
             frame = view.FrameHandle;
@@ -328,6 +372,7 @@ namespace Yingji
             await Task.Delay(100);
             Check(view.WindowState == FormWindowState.Normal, "restore from minimized");
             Check(view.Size == normalSize, "size after unminimizing " + view.Size + " expected " + normalSize);
+            CheckEdges(view, "restore from minimized");
             CheckCorners(view);
             Console.WriteLine("PASS rounded frame, antialiasing, shadow, move, maximize, restore, minimize and edge hit tests");
         }
@@ -383,11 +428,13 @@ namespace Yingji
                             view.ClientSize = size;
                             view.PerformLayout();
                             await Task.Delay(120);
+                            CheckEdges(view, "resize");
                             CheckCorners(view);
                             Snapshot(view, "window-" + size.Width);
                         }
                         await TestChrome(view);
                         await TestSettings(view, directory);
+                        Console.WriteLine("PASS live window edges after resize, focus changes and closing settings");
                         await TestBrowser(view);
                         await TestSaveLocation(view, directory);
                     }
